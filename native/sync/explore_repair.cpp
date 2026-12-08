@@ -124,6 +124,22 @@ void apply_inventory(const std::vector<proto::LeafEntry>& host, ApplyOut& o)
     }
 }
 
+// Difficulté (fork, docs/MOD-COMPAT.md) : réglage modifiable hors combat, propre à chaque PC ; celui de l'hôte est
+// recopié chez les autres (sinon dégâts ennemis et fenêtres de parade diffèrent d'un PC à l'autre).
+void apply_difficulty(const std::vector<proto::LeafEntry>& host, ApplyOut& o)
+{
+    const reflect::Leaves mine = reflect::field(game::gi(), L"GameDifficultyData");
+    reflect::Leaves want;
+    for (auto& l : host) {
+        auto it = std::find_if(mine.begin(), mine.end(), [&](const auto& m) { return m.first == l.key; });
+        if (it == mine.end() || it->second != l.value) want.emplace_back(l.key, l.value);
+    }
+    if (want.empty()) return;
+    int failed = 0;
+    const int n = reflect::write_scalars(game::gi(), L"GameDifficultyData", want, failed);
+    o.note("difficulty", n, failed == 0, failed ? std::to_string(failed) + " not writable" : std::string());
+}
+
 void apply_flags(const std::vector<proto::LeafEntry>& host, ApplyOut& o)
 {
     std::map<std::string, std::string> mine, theirs;
@@ -327,6 +343,7 @@ void world_repair_tick()
             if (part == "gold") apply_gold(host, o);
             else if (part == "inventory2") apply_inventory(host, o);
             else if (part == "flags") apply_flags(host, o);
+            else if (part == "difficulty") apply_difficulty(host, o);
         }
         // Événement : le relevé d'économie (builds.cpp) reprend sa référence au lieu d'envoyer ces écarts à l'hôte.
         touch();

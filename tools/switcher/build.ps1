@@ -40,7 +40,13 @@ function Read-ZipText($entry) { $r = New-Object IO.StreamReader($entry.Open()); 
 $addonTargets = @{
     "DetailedDescriptions/skills.lua" = "Sandfall/Binaries/Win64/ue4ss/Mods/OverchargeReimagined/Scripts/skills.lua"
 }
-# Coop patches (patches\<UE4SS mod name>.ps1), run when the bundle holds that mod. See docs/MOD-COMPAT.md.
+# Pak renames (base name -> base name). UE 5.4 mounts paks in descending name order and the last one mounted wins
+# an asset both carry, so the alphabetically FIRST pak wins. More Upgrade Materials and Requiem both replace
+# DT_LootTable_UpgradeItems_Alpha: "0000_" sorts before "000_RequiemDifficulty_P", so MUM's table wins.
+$pakRenames = @{
+    "000_UpgradeMats_P" = "0000_UpgradeMats_P"
+}
+# Patches (patches\<UE4SS mod name>.ps1 or patches\<pak name>.ps1), run when the bundle holds that mod. See docs/MOD-COMPAT.md.
 $patchDir = Join-Path $PSScriptRoot "patches"
 
 $bundle = $null
@@ -48,6 +54,7 @@ if (-not $NoMods -and (Test-Path $ModsDir)) {
     $files = @{}      # target path -> @{ bytes; from }
     $names = @()
     $addons = @()
+    $renamed = @{}
     foreach ($zipFile in Get-ChildItem $ModsDir -Filter *.zip | Sort-Object Name) {
         # Display name: the file name up to the Nexus id/version ("More Upgrade Materials-31-1-0-..." -> "More Upgrade Materials").
         $name = if ($zipFile.BaseName -match '^(.+?)[\s_-]+\d') { $Matches[1] } else { $zipFile.BaseName }
@@ -69,6 +76,9 @@ if (-not $NoMods -and (Test-Path $ModsDir)) {
                 elseif ($ue4ssTops -contains ($p -split '/')[0]) { $target = "Sandfall/Binaries/Win64/ue4ss/Mods/" + $p }
                 elseif ($e.Name -match '\.(pak|ucas|utoc)$') { $target = "Sandfall/Content/Paks/~mods/" + $e.Name }
                 else { Write-Output "  ($name) skipped: $p"; continue }
+                if ($target -match '^(Sandfall/Content/Paks/(?:[^/]+/)*)([^/]+)(\.(?:pak|ucas|utoc))$' -and $pakRenames.ContainsKey($Matches[2])) {
+                    $target = $Matches[1] + $pakRenames[$Matches[2]] + $Matches[3]; $renamed[$Matches[2]] = $true
+                }
                 $ms = New-Object IO.MemoryStream; $s = $e.Open(); $s.CopyTo($ms); $s.Close()
                 if ($override) { $addons += , @($target, $ms.ToArray(), $name); continue }
                 if ($files.ContainsKey($target)) { throw "$target is in both $($files[$target].from) and $name" }
@@ -76,6 +86,7 @@ if (-not $NoMods -and (Test-Path $ModsDir)) {
             }
         } finally { $z.Dispose() }
     }
+    foreach ($k in $pakRenames.Keys) { if ($renamed[$k]) { Write-Output "  pak $k renamed to $($pakRenames[$k]) (load priority)" } else { Write-Warning "pak rename: $k is not in the bundle (mod removed, or it renamed its pak?)" } }
     foreach ($a in $addons) {
         if (-not $files.ContainsKey($a[0])) { throw "$($a[2]) replaces $($a[0]), but the mod it belongs to is not in $ModsDir" }
         $files[$a[0]] = @{ bytes = $a[1]; from = $a[2] }
@@ -83,7 +94,8 @@ if (-not $NoMods -and (Test-Path $ModsDir)) {
     }
     # Coop patches, after the add-ons (Detailed Descriptions only touches skills.lua; the patches touch main.lua).
     foreach ($ps in Get-ChildItem $patchDir -Filter *.ps1 -ErrorAction SilentlyContinue) {
-        if ($files.Keys | Where-Object { $_.StartsWith("Sandfall/Binaries/Win64/ue4ss/Mods/$($ps.BaseName)/") }) { & $ps.FullName -Files $files }
+        $hit = $files.Keys | Where-Object { $_.StartsWith("Sandfall/Binaries/Win64/ue4ss/Mods/$($ps.BaseName)/") -or $_ -match ("^Sandfall/Content/Paks/[^/]+/" + [regex]::Escape($ps.BaseName) + "\.ucas$") }
+        if ($hit) { & $ps.FullName -Files $files }
     }
     # Hotkey remaps.
     foreach ($target in $keyPatches.Keys) {
@@ -125,12 +137,25 @@ $fw = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319"
 $cscArgs = @("/nologo", "/target:winexe", "/optimize+", "/platform:anycpu",
     "/out:$Out",
     "/r:System.Windows.Forms.dll", "/r:$fw\System.IO.Compression.dll", "/r:$fw\System.IO.Compression.FileSystem.dll")
-if ($PlayerZip) { $cscArgs += "/resource:$((Resolve-Path $PlayerZip).Path),player.zip" }
+$slim = $null
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+if ($PlayerZip) {
+    # Embedded copy without debug symbols (.pdb, ~8 MB compressed): players don't need them, and Discord's free upload
+    # limit is 10 MB. Keep the full player zip for reading crash dumps.
+    $slim = Join-Path ([IO.Path]::GetTempPath()) ("e33coop-player-slim-" + [guid]::NewGuid().ToString("N") + ".zip")
+    Copy-Item (Resolve-Path $PlayerZip).Path $slim
+    $sz = [IO.Compression.ZipFile]::Open($slim, [IO.Compression.ZipArchiveMode]::Update)
+    try { @($sz.Entries | Where-Object { $_.Name -like "*.pdb" }) | ForEach-Object { $_.Delete() } } finally { $sz.Dispose() }
+    $cscArgs += "/resource:$slim,player.zip"
+}
 if ($bundle) { $cscArgs += "/resource:$bundle,mods.zip" }
 $cscArgs += (Join-Path $PSScriptRoot "Switcher.cs")
 New-Item -ItemType Directory -Force (Split-Path -Parent ([IO.Path]::GetFullPath($Out))) | Out-Null
 try {
     & $csc @cscArgs
     if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
-} finally { if ($bundle) { Remove-Item $bundle -Force } }
+} finally {
+    if ($bundle) { Remove-Item $bundle -Force }
+    if ($slim) { Remove-Item $slim -Force }
+}
 Write-Output ("Built: $Out" + $(if ($PlayerZip) { " (coop mod embedded)" } else { " (no coop mod embedded: needs e33coop-player.zip next to it)" }))

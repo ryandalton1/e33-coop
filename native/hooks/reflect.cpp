@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cwctype>
 #include <map>
@@ -155,6 +156,52 @@ Leaves field(UObject* o, const wchar_t* name)
     FProperty* p = o->GetPropertyByNameInChain(name);
     if (p) flatten(p, p->ContainerPtrToValuePtr<void>(o), ue::to_utf8(name), l);
     return l;
+}
+
+int write_scalars(UObject* o, const wchar_t* name, const Leaves& want, int& failed)
+{
+    FProperty* p = o ? o->GetPropertyByNameInChain(name) : nullptr;
+    if (!p) { failed += static_cast<int>(want.size()); return 0; }
+    void* base = p->ContainerPtrToValuePtr<void>(o);
+    const std::string root = ue::to_utf8(name);
+    std::map<std::string, std::pair<FProperty*, void*>> slots;   // chemin de feuille (comme flatten) -> propriété, valeur
+    slots[root] = {p, base};
+    if (auto* sp = CastField<FStructProperty>(p); sp && sp->GetStruct())
+        for (FProperty* m : TFieldRange<FProperty>(sp->GetStruct(), EFieldIterationFlags::IncludeSuper))
+            slots[root + "." + clean_name(m->GetName())] = {m, m->ContainerPtrToValuePtr<void>(base)};
+    int written = 0;
+    for (const auto& [path, value] : want) {
+        auto it = slots.find(path);
+        if (it == slots.end()) { ++failed; continue; }
+        FProperty* q = it->second.first;
+        void* v = it->second.second;
+        if (auto* bp = CastField<FBoolProperty>(q)) { bp->SetPropertyValue(v, value == "1"); ++written; continue; }
+        if (auto* np = CastField<FNumericProperty>(q)) {
+            if (np->IsFloatingPoint()) {
+                const double d = std::atof(value.c_str());
+                if (q->GetSize() == 4) *static_cast<float*>(v) = static_cast<float>(d); else *static_cast<double*>(v) = d;
+            } else {
+                const int64_t x = std::atoll(value.c_str());
+                switch (q->GetSize()) {
+                case 1: *static_cast<uint8_t*>(v) = static_cast<uint8_t>(x); break;
+                case 2: *static_cast<int16_t*>(v) = static_cast<int16_t>(x); break;
+                case 4: *static_cast<int32_t*>(v) = static_cast<int32_t>(x); break;
+                case 8: *static_cast<int64_t*>(v) = x; break;
+                default: ++failed; continue;
+                }
+            }
+            ++written;
+            continue;
+        }
+        if (CastField<FEnumProperty>(q)) {
+            const int64_t x = std::atoll(value.c_str());
+            std::memcpy(v, &x, std::min<size_t>(sizeof x, static_cast<size_t>(q->GetSize())));
+            ++written;
+            continue;
+        }
+        ++failed;   // nom, chaîne, objet, conteneur : pas écrit ici
+    }
+    return written;
 }
 
 Leaves object_fields(UObject* o, const std::vector<std::wstring>& exclude)

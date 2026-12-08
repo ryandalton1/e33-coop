@@ -21,5 +21,9 @@ Based on upstream **0.6.35**. Newest entries first. One line per change, written
   roll the same number on every PC. Untested in game yet; details and test list in `docs/MOD-COMPAT.md`.
 - With **PartyMax** (4 heroes in battle), the 4th hero goes to the next player in turn instead of always the host.
   With 3 players this changes nothing: the host gets heroes 1 and 4.
+- The switcher installs **Requiem Difficulty**. Its difficulty names go back to **Story / Expeditioner / Expert**.
+  More Upgrade Materials' loot table wins over Requiem's, and Requiem's edits to the battle character are merged into
+  PartyMax's copy, so both mods work.
+- Coop: joiners now get the **host's difficulty** (it is part of the world state that is checked and repaired).
 - Lua mods can now share battle state and random rolls with the coop mod through a global `E33Coop` table
   (`docs/MOD-COMPAT.md`).

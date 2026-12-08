@@ -20,6 +20,9 @@ using Leaves = std::vector<std::pair<std::string, std::string>>;
 void flatten(RC::Unreal::FProperty* p, const void* value, const std::string& path, Leaves& out, int depth = 0);
 // Feuilles d'un champ d'objet par nom (vide si le champ n'existe pas).
 Leaves field(RC::Unreal::UObject* o, const wchar_t* name);
+// Écrit des feuilles de field() (booléens, nombres, énumérations) dans un champ d'objet ou les membres directs de sa
+// structure (fork : difficulté de l'hôte). Rend le nombre de valeurs écrites ; failed : feuilles introuvables ou non scalaires.
+int write_scalars(RC::Unreal::UObject* o, const wchar_t* name, const Leaves& want, int& failed);
 // Toutes les propriétés d'un objet (sa classe et ses parents), sauf celles dont le nom contient une sous-chaîne exclue.
 Leaves object_fields(RC::Unreal::UObject* o, const std::vector<std::wstring>& exclude = {});
 uint64_t hash(const Leaves& l);

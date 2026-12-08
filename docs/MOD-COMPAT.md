@@ -82,6 +82,39 @@ Full Team is a menu scene and the descriptions mods are text. More Upgrade Mater
 on every PC. Enemy Weakness Display is UI only, with its keys moved to F1–F4. ClairObscurFix is display only. No coop
 patch is needed for any of them.
 
+## Requiem Difficulty (1.13) and the compat check
+
+**Which pak wins.** UE 5.4 (`IPlatformFilePak.cpp`, `IoDispatcherFileBackend.cpp`) mounts paks in *descending* name
+order, and when two containers carry the same package the one mounted last wins. So the alphabetically **first**
+pak wins (the opposite of the usual modding advice). All our paks are `_P` paks in `~mods`, so they share a priority.
+
+**Overlaps.** Compared by package id across every pak in the bundle (`compat-collect.ps1` in the session scratchpad),
+only two packages are carried by two mods:
+
+| Package | Mods | Resolution |
+|---|---|---|
+| `DT_LootTable_UpgradeItems_Alpha` | More Upgrade Materials, Requiem | MUM's pak is renamed `0000_UpgradeMats_P` by the switcher, so MUM's table wins (more materials, as wanted). |
+| `BP_jRPG_Character_Battle_Base` | PartyMax, Requiem | PartyMax's copy wins by name. `patches/0000_Party_Max_P.ps1` writes Requiem's 4 edits into it (two constants 0.40→0.22 and 0.65→0.40, and two local-variable references). The copies are byte-identical apart from those and PartyMax's 4th-hero code, and the patch checks that exactly. |
+
+Which mod made which edit in the blueprint is inferred: PartyMax is a party-size mod and its extra bytes are spot
+indices. The game's own copy is Oodle-compressed and was not extracted to confirm it.
+
+**Hooks against replaced assets.** Every UE4SS hook in Gustave Reimagined and Enemy Weakness Display that targets an
+asset a pak replaces (BattleManager, Character_World, Character_Battle_Base, Gustave_Powerful) still finds its function
+in the replacing copy. Every `BM.*` member in `GAME-INTERNALS.md` is still in PartyMax's BattleManager.
+
+**Requiem's other changes** (consumables, all merchants, encounters, ~120 enemy blueprints, enemy/level tables, enemy
+skill balancing, difficulty settings) are data that no other mod touches. They are identical on every PC, so coop
+needs nothing for them. Recoats (`Consumable_Respec`) are still in the game and 17 Requiem merchants sell them.
+
+**Difficulty names.** `patches/000_RequiemDifficulty_P.ps1` puts Story / Expeditioner / Expert back in
+`ST_GameUserSettings` (Requiem says Cheater / Coward / Requiem), in place and at the same size.
+
+**Coop difficulty.** `GameDifficultyData` on the game instance is a world-state part (`kWorldParts`, "difficulty"):
+a joiner whose value differs gets the host's written in (`apply_difficulty`, `reflect::write_scalars`). This assumes the
+game reads it from the game instance, the field the save stores. If a joiner's battles still feel different, check the
+`difficulty` repair line in the log.
+
 ## In-game test list
 
 1. Coop log (`ue4ss/Mods/E33Coop/...json`) at load: one `lua_mod_attached` line per Lua mod, then
@@ -97,3 +130,7 @@ patch is needed for any of them.
    assumption above).
 6. PartyMax: a battle with 4 heroes. All 4 act, the 4th is controlled by the expected player, and there is no desync
    at turn start.
+7. Requiem: the settings menu shows Story / Expeditioner / Expert. A joiner set to another difficulty switches to
+   the host's on joining (log line `difficulty`).
+8. Requiem + PartyMax: a 4-hero battle at Expert plays normally (the merged Character_Battle_Base).
+9. Upgrade materials still drop at More Upgrade Materials' rate.

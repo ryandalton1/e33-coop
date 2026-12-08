@@ -410,6 +410,7 @@ constexpr WorldPart kWorldParts[] = {
     {"gold", L"Gold"}, {"inventory2", L"Inventory"},   // inventory2 : nouvelle empreinte (minuscules, sans tenues), 2026-10-23
      {"interacted2", L"InteractedObjects"}, {"battled", L"BattledEnemies"},
     {"flags", L"NamedIDsStates"}, {"gpe", L"GPE_States"}, {"cinematics", L"InteractedCinematics"}, {"dialogs", L"InteractedDialogs"},
+    {"difficulty", L"GameDifficultyData"},   // fork : difficulté de l'hôte imposée aux autres (explore_repair.cpp)
 };
 
 // --- Fonctions internes (définies dans les explore*.cpp) ---
