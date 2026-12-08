@@ -16,3 +16,6 @@ runs/
 
 # Les assets/dumps du jeu ne doivent jamais être commités
 native/third_party/ue4ss-dumps/
+
+# Mods tiers (zips Nexus) : jamais publi�s, lus par tools/switcher/build.ps1
+preExistingMods/

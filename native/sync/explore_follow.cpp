@@ -1,6 +1,8 @@
 // Pilote et suiveurs : PilotState, suivi fluide (D23), entrées de déplacement du suiveur.
 #include "explore_internal.hpp"
 
+#include "../common/xinput.hpp"
+
 namespace e33::explore::detail {
 
 // --- Pilote et suiveurs -------------------------------------------------------------------------
@@ -507,8 +509,9 @@ void set_pilot(uint8_t p, const char* why)
 
 void key_tick()
 {
-    // F8 : prendre la main (fenêtre du jeu au premier plan seulement).
-    const bool down = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
+    // F8, ou L2/LT de la manette hors combat (le jeu peut s'en servir en combat) : prendre la main (fenêtre du jeu au
+    // premier plan seulement).
+    const bool down = (GetAsyncKeyState(VK_F8) & 0x8000) != 0 || (!game::in_battle() && xinput::left_trigger_down());
     if (down && !s.f8_down) {
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);

@@ -843,7 +843,7 @@ void tick_pause()
     const std::string foot = session ? ui::text(is_host ? "coop_change_host" : "coop_change_client") : std::string();
     std::vector<Hint> hints;
     if ((is_host || !session) && coop::steam_transport()) hints.push_back({"F7", "hint_invite", !session && battle});
-    if (session) hints.push_back({"F8", "hint_take", false});
+    if (session) hints.push_back({"F8 / L2", "hint_take", false});
     if (is_host) { hints.push_back({"F5", "hint_pick", battle}); hints.push_back({"F6", "hint_give", battle}); }
     hints.push_back({"F9", "hint_row", false});
     hints.push_back({ui::lang() == ui::Lang::Fr ? "Maj+F9" : "Shift+F9", "hint_change", options::selected() < 0});

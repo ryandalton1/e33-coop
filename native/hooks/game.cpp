@@ -24,6 +24,7 @@
 #include <Unreal/UAssetRegistryHelpers.hpp>
 
 #include "log.hpp"
+#include "lua_bridge.hpp"
 #include "reflect.hpp"
 #include "ue.hpp"
 
@@ -650,6 +651,7 @@ std::vector<std::pair<std::string, int64_t>> mechanic_fields(UObject* hero)
     for_each_mech_field(hero, [&](const std::string& name, void* addr, int size, FBoolProperty* bp, UObject* comp) {
         out.emplace_back(name, bp ? (bp->GetPropertyValueInContainer(comp) ? 1 : 0) : read_int(addr, size));
     });
+    lua_bridge::append_fields(char_class(hero), out);   // état confié par un mod Lua (« lua:… », docs/MOD-COMPAT.md)
     return out;
 }
 
@@ -670,6 +672,7 @@ int set_mechanic_fields(UObject* hero, const std::vector<std::pair<std::string, 
         default: ++failed; break;   // taille de tableau différente : non réparable champ par champ
         }
     });
+    fixed += lua_bridge::apply_fields(char_class(hero), wanted, failed);   // champs « lua:… » : renvoyés au mod Lua
     return fixed;
 }
 

@@ -1,6 +1,9 @@
 // Session coop : état, réseau, messages, options, démarrage (D8-D14, D18).
 #include "coop_internal.hpp"
 
+#include "../common/xinput.hpp"
+#include "../hooks/lua_bridge.hpp"
+
 using RC::Unreal::UObject;
 using RC::Unreal::UFunction;
 
@@ -83,7 +86,8 @@ std::string player_name(uint8_t id)
 }
 
 // Joueur qui contrôle un personnage hors combat (builds, D13) et par défaut en combat : -e33owners (nom), sinon le
-// k-ième personnage de l'équipe va au k-ième joueur (hôte, puis clients par numéro), l'hôte garde le reste.
+// k-ième personnage de l'équipe va au k-ième joueur (hôte, puis clients par numéro), en boucle s'il y a plus de
+// personnages que de joueurs (4 héros avec PartyMax à 2 joueurs : 2 chacun ; fork, docs/MOD-COMPAT.md).
 uint8_t character_owner(const std::string& name)
 {
     if (auto it = s.owner_overrides.find(name); it != s.owner_overrides.end()) return it->second;
@@ -95,7 +99,7 @@ uint8_t character_owner(const std::string& name)
     for (auto& [id, n] : s.roster) if (id != 0) players.push_back(id);
     std::sort(players.begin() + 1, players.end());
     const auto idx = static_cast<size_t>(pos - party.begin());
-    return idx < players.size() ? players[idx] : 0;
+    return players[idx % players.size()];
 }
 
 // Répartition lisible de l'équipe (« Maelle : Killian · Verso : TOTOFFF »), montrée à chacun après un changement.
@@ -400,19 +404,7 @@ bool parry_key_down()
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid != GetCurrentProcessId()) return false;
     if (GetAsyncKeyState('E') & 0x8000) return true;
-    struct Pad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };
-    using GetState = DWORD(WINAPI*)(DWORD, Pad*);
-    static GetState get = [] {
-        HMODULE m = LoadLibraryW(L"xinput1_4.dll");
-        if (!m) m = LoadLibraryW(L"xinput9_1_0.dll");
-        return m ? reinterpret_cast<GetState>(GetProcAddress(m, "XInputGetState")) : nullptr;
-    }();
-    if (!get) return false;
-    for (DWORD i = 0; i < 4; ++i) {
-        Pad p{};
-        if (get(i, &p) == 0 && (p.buttons & 0x0200)) return true;   // XINPUT_GAMEPAD_RIGHT_SHOULDER (RB)
-    }
-    return false;
+    return (xinput::state().buttons & xinput::kRightShoulder) != 0;   // RB
 }
 
 // Messages de jeu communs (hôte et client) : stockés pour les points de synchro ; l'hôte relaie aux autres.
@@ -1106,6 +1098,18 @@ namespace e33::coop {
 
 void init()
 {
+    // Pont Lua (docs/MOD-COMPAT.md) : tirages des mods Lua sur la graine du combat (flux « Lua:<nom> », comparés et
+    // journalisés comme ceux du jeu), et rôle courant. Hors combat coop : nullopt, le mod Lua garde son math.random.
+    lua_bridge::set_providers(
+        [](const std::string& stream) -> std::optional<double> {
+            if (s.role == Role::Solo || !s.battle.active || s.battle.turn == 0 || !on_game_thread()) return std::nullopt;
+            uint32_t key = 0;
+            uint16_t rank = 0;
+            const double u = next_uniform(stream, key, rank);
+            record_draw(stream, key, rank, u, 0.0, 1.0);
+            return u;
+        },
+        [] { return std::string(s.role == Role::Host ? "host" : s.role == Role::Client ? "client" : "solo"); });
     std::wstring r = arg(L"e33role");
     // Test à distance sans options de lancement : client Steam qui rejoint la partie de l'hôte de confiance.
     const bool remote_default = r.empty() && !cmdline::test_mode() && remote::client_enabled();

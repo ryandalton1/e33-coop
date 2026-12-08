@@ -9,6 +9,7 @@
 #include <string>
 
 #include <Mod/CppUserModBase.hpp>
+#include <LuaMadeSimple/LuaMadeSimple.hpp>
 #include <DynamicOutput/DynamicOutput.hpp>
 #include <Unreal/Hooks.hpp>
 #include <Unreal/UObjectGlobals.hpp>
@@ -18,6 +19,7 @@
 #include "../../hooks/game.hpp"
 #include "../../hooks/hookbus.hpp"
 #include "../../hooks/log.hpp"
+#include "../../hooks/lua_bridge.hpp"
 #include "../../hooks/ue.hpp"
 #include "../../remote/remote.hpp"
 #include "../../sync/coop.hpp"
@@ -100,6 +102,23 @@ public:
         Hook::RegisterEngineTickPreCallback(
             [this](auto&, UEngine*, float dt, bool) { on_tick(dt); },
             {false, false, STR("E33Coop"), STR("Tick")});
+    }
+
+    // Pont Lua (docs/MOD-COMPAT.md) : chaque mod Lua reçoit la table globale E33Coop à son démarrage.
+    // LuaMadeSimple::Lua::get_lua_state() est dans UE4SS.dll sans être exporté ; le lua_State* est le premier membre de
+    // la classe, qui n'a pas de fonction virtuelle (LuaMadeSimple.hpp, RE-UE4SS épinglé sur le même commit que le build).
+    static lua_State* raw_state(const LuaMadeSimple::Lua& lua) { return *reinterpret_cast<lua_State* const*>(&lua); }
+
+    auto on_lua_start(StringViewType mod_name, LuaMadeSimple::Lua& lua, LuaMadeSimple::Lua&, LuaMadeSimple::Lua&, LuaMadeSimple::Lua*) -> void override
+    {
+        const std::string name = e33::ue::to_utf8(std::wstring(mod_name));
+        e33::lua_bridge::attach(name, raw_state(lua));
+        e33::log().write("lua_mod_attached", e33::JsonObj().add("mod", name));
+    }
+
+    auto on_lua_stop(StringViewType mod_name, LuaMadeSimple::Lua&, LuaMadeSimple::Lua&, LuaMadeSimple::Lua&, LuaMadeSimple::Lua*) -> void override
+    {
+        e33::lua_bridge::detach(e33::ue::to_utf8(std::wstring(mod_name)));
     }
 
 private:

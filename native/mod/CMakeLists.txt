@@ -7,6 +7,7 @@ add_library(${TARGET} SHARED
     ../hooks/hookbus.cpp
     ../hooks/game.cpp
     ../hooks/reflect.cpp
+    ../hooks/lua_bridge.cpp
     ../testrunner/runner.cpp
     ../sync/coop.cpp
     ../sync/coop_draws.cpp
@@ -58,3 +59,6 @@ if(MSVC)
     target_compile_options(${TARGET} PRIVATE /utf-8)
 endif()
 target_link_libraries(${TARGET} PUBLIC UE4SS ws2_32 shell32 bcrypt winhttp)
+# Pont Lua (hooks/lua_bridge.cpp) : la même cible LuaRaw que celle compilée dans UE4SS.dll (mêmes options), car UE4SS
+# n'exporte pas l'API C de Lua. Voir docs/MOD-COMPAT.md.
+target_link_libraries(${TARGET} PRIVATE LuaRaw)
